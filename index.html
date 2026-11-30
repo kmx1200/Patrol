@@ -19,14 +19,19 @@ label{display:block;font-size:.85rem;color:var(--m);margin-top:8px}input,select,
 #map{height:300px;border-radius:8px;margin-top:10px;background:var(--s)}.lt{background:#fffe;border:0;box-shadow:none;font-weight:700;padding:0 3px}
 #home .card,#pat .card{font-size:1.2rem;line-height:1.4}#home .m,#pat .m{font-size:1.05rem}#pat button,#home button{font-size:1.1rem}#home .big,#pat .big{font-size:1.3rem}
 #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#1d2733;color:#fff;padding:8px 16px;border-radius:20px;z-index:40;max-width:90%}
+#pv{position:fixed;inset:0;z-index:30;background:#333;display:flex;flex-direction:column}
+#pv .pt{display:flex;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 8px 8px;background:#0b5394;align-items:center}#pv .pt b{flex:1;color:#fff;font-size:.9rem;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pv .pt button{padding:8px 12px}
+#pvb{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:8px;text-align:center}
+.pp{position:relative;display:block;margin:0 auto 8px;max-width:100%;background:#fff;box-shadow:0 2px 8px #0006}.pp canvas{display:block;width:100%;height:auto}.pp a{position:absolute;display:block}
 </style></head><body>
 <header><button id="bk" class="s" hidden>←</button><h1 id="ti">Patrol SE V1.3</h1><button id="tm" class="s" aria-label="Mode clair / sombre"></button></header>
 <main><section id="home"><button class="o big" data-a="np">🚧 ＋ Nouvelle patrouille</button><div id="h"></div></section><section id="pat" hidden></section><section id="form" hidden></section>
 <p class="m c" id="ver"></p></main><div id="toast" hidden></div>
+<div id="pv" hidden><div class="pt"><button id="pvx" class="s" type="button">✕</button><b id="pvt"></b><button id="pvo" class="o" type="button">⬇ Ouvrir / enregistrer</button><button id="pvs" class="s" type="button" hidden>📤</button></div><div id="pvb"></div></div>
 <input id="fc" type="file" accept="image/*" capture="environment" hidden><input id="fg" type="file" accept="image/*" multiple hidden>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
-const VER='1.3',$=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const VER='1.4',$=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const URG=[[1,'À surveiller','#2e8b57'],[2,'À programmer','#f5a623'],[3,'Urgent','#c0392b']],
 TYPES=['Chaussée (nid-de-poule, fissure, orniérage)','Accotement / bas-côté','Fossé / assainissement','Signalisation verticale','Signalisation horizontale','Végétation / arbre / élagage','Glissière / équipement de sécurité','Ouvrage d’art','Propreté / déchets','Autre'];
 let MF=null,PU=null,S={p:[]},P=null,R=null,isNew=false,PH={},added=[],gone=[];
@@ -85,6 +90,28 @@ async function pdf(p){if(!window.jspdf)return T('PDF indisponible : bibliothèqu
   for(const id of r.ph){const im=PH[id]||(PH[id]=await kv('get','ph:'+id));if(!im)continue;if(c%2==0)ck(66);const ip=d.getImageProperties(im),k=Math.min(85/ip.width,62/ip.height);d.addImage(im,'JPEG',20+(c%2)*88,y,ip.width*k,ip.height*k,id);if(c%2)y+=65;c++}
   if(c%2)y+=65;y+=6}
  return d.output('blob')}
+// ==PREVIEW== aperçu PDF intégré (PDF.js, mis en cache pour le hors ligne) : le PDF s’affiche dans l’application, liens cliquables
+const PJ='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',PW='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform=='MacIntel'&&navigator.maxTouchPoints>1);let PJP;
+const loadPj=()=>PJP||(PJP=(async()=>{if(!window.pdfjsLib)await new Promise((ok,ko)=>{const s=document.createElement('script');s.src=PJ;s.onload=ok;s.onerror=()=>ko(new Error('PDF.js indisponible'));document.head.append(s)});
+ const w=await fetch(PW).then(r=>r.text());pdfjsLib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([w],{type:'text/javascript'}));return pdfjsLib})().catch(e=>{PJP=null;throw e}));
+let pvBlob=null,pvName='',pvUrl='';
+function pvClose(){$('#pv').hidden=true;$('#pvb').innerHTML='';if(pvUrl){URL.revokeObjectURL(pvUrl);pvUrl=''}pvBlob=null}
+function pvSave(){if(!pvBlob)return;if(pvUrl)URL.revokeObjectURL(pvUrl);pvUrl=URL.createObjectURL(pvBlob);
+ if(ios){const w=window.open(pvUrl,'_blank');if(w)return}   // iOS : lecteur PDF du système
+ const a=document.createElement('a');a.href=pvUrl;a.download=pvName;a.click();T('PDF enregistré : ouvrez-le depuis la notification / Téléchargements')}
+async function pvRender(blob){const box=$('#pvb');box.innerHTML='<p class="m" style="color:#fff">Chargement…</p>';
+ const lib=await loadPj(),doc=await lib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;box.innerHTML='';
+ const cw=Math.min(box.clientWidth-16,900),dpr=Math.min(2,window.devicePixelRatio||1);
+ for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i),v0=pg.getViewport({scale:1}),sc=cw/v0.width,v=pg.getViewport({scale:sc}),vr=pg.getViewport({scale:sc*dpr}),
+  d=document.createElement('div'),c=document.createElement('canvas');d.className='pp';d.style.width=cw+'px';c.width=Math.floor(vr.width);c.height=Math.floor(vr.height);d.append(c);box.append(d);
+  await pg.render({canvasContext:c.getContext('2d'),viewport:vr}).promise;
+  (await pg.getAnnotations()).forEach(a=>{if(a.subtype!='Link'||!a.url)return;const r=v.convertToViewportRectangle(a.rect),l=document.createElement('a');
+   l.href=a.url;l.target='_blank';l.rel='noopener';l.style.cssText=`left:${Math.min(r[0],r[2])}px;top:${Math.min(r[1],r[3])}px;width:${Math.abs(r[2]-r[0])}px;height:${Math.abs(r[3]-r[1])}px`;d.append(l)})}}
+async function preview(p){const bl=PU&&PU.id==p.id?PU.bl:await pdf(p);if(!bl)return;PU={id:p.id,bl};pvBlob=bl;pvName=`patrouille_${slug(p)}.pdf`;
+ $('#pvt').textContent=p.nom;$('#pvs').hidden=!navigator.canShare;$('#pv').hidden=false;
+ try{await pvRender(bl)}catch(e){$('#pv').hidden=true;pvSave()}}   // aperçu impossible (1re fois hors ligne) : téléchargement direct
+$('#pvx').onclick=pvClose;$('#pvo').onclick=pvSave;
+$('#pvs').onclick=async()=>{if(!pvBlob)return;try{await navigator.share({files:[new File([pvBlob],pvName,{type:'application/pdf'})],title:pvName})}catch(e){if(e.name!='AbortError')T('Partage impossible : '+(e.name||''))}};
 // ==MAIL== partage PDF + GeoJSON (feuille de partage du téléphone, repli mailto)
 const sleep=t=>new Promise(r=>setTimeout(r,t));
 async function mail(p){const sujet=`Patrol SE – ${p.nom} – ${p.date}`,corps=`Bonjour,\n\nCi-joint le compte rendu de la patrouille « ${p.nom} » du ${p.date} (${p.r.length} relevé(s)) :\n- PDF du compte rendu\n- GeoJSON des relevés (import QGIS)\n\nPatrol SE V${VER}`;
@@ -128,14 +155,7 @@ document.onclick=async e=>{const b=e.target.closest('[data-a]');if(!b)return;con
  else if(a=='dr'){if(confirm('Supprimer ce relevé ?')){delPh(R.ph);P.r=P.r.filter(x=>x.id!=R.id);P.r.forEach((x,k)=>x.n=k+1);await save();pat()}}
  else if(a=='dp'){if(confirm('Supprimer toute la patrouille et ses photos ?')){P.r.forEach(r=>delPh(r.ph));S.p=S.p.filter(x=>x!=P);await save();home()}}
  else if(a=='fin'){P.fin=P.fin?null:new Date().toISOString();await save();pat();if(P.fin)T('Patrouille terminée : appuyez sur « Envoyer par mail »')}
- else if(a=='pdf'){b.disabled=true;const lab='📄 Ouvrir le PDF',nm=`patrouille_${slug(P)}.pdf`;let w=null;
-  try{if(!PU||PU.id!=P.id){w=window.open('','_blank');try{w&&w.document.write('<meta name="viewport" content="width=device-width"><body style="font:20px system-ui;padding:24px">⏳ Création du PDF…</body>')}catch(x){}
-   b.textContent='⏳ Création du PDF…';const bl=await pdf(P);if(!bl){try{w&&w.close()}catch(x){}b.textContent=lab;b.disabled=false;return}PU={id:P.id,bl,url:URL.createObjectURL(bl)}}
-   else w=window.open(PU.url,'_blank');
-   b.textContent=lab;
-   if(w){try{w.location.href=PU.url}catch(x){location.href=PU.url}}
-   else{dl(nm,PU.bl,'application/pdf');T('PDF téléchargé : ouvrez-le depuis vos téléchargements')}
-  }catch(x){try{w&&w.close()}catch(y){}b.textContent=lab;T('Erreur PDF : '+x.message)}b.disabled=false}
+ else if(a=='pdf'){b.disabled=true;const lab=b.textContent;b.textContent='⏳ Création du PDF…';try{await preview(P)}catch(x){T('Erreur PDF : '+x.message)}b.textContent=lab;b.disabled=false}
  else if(a=='mail'){b.disabled=true;try{await mail(P)}catch(x){T('Erreur envoi : '+x.message)}b.disabled=false}
  else if(a=='map')carte()};
 const eff=()=>document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'),thm=()=>{$('#tm').textContent=eff()=='dark'?'☀️ Clair':'🌙 Sombre'};
