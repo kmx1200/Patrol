@@ -83,17 +83,19 @@ async function pdf(p){if(!window.jspdf)return T('PDF indisponible : bibliothèqu
 // ==MAIL== partage PDF + GeoJSON (feuille de partage du téléphone, repli mailto)
 const sleep=t=>new Promise(r=>setTimeout(r,t));
 async function mail(p){const sujet=`Patrol SE – ${p.nom} – ${p.date}`,corps=`Bonjour,\n\nCi-joint le compte rendu de la patrouille « ${p.nom} » du ${p.date} (${p.r.length} relevé(s)) :\n- PDF du compte rendu\n- GeoJSON des relevés (import QGIS)\n\nPatrol SE V${VER}`;
- const btn=document.querySelector('[data-a=mail]'),lab='✉️ Envoyer par mail (PDF + GeoJSON)';
- if(!MF||MF.id!=p.id){btn&&(btn.textContent='⏳ Préparation des fichiers…');const pb=await pdf(p);if(!pb){btn&&(btn.textContent=lab);return}const gt=await geo(p),nm='patrouille_'+slug(p),pf=new File([pb],nm+'.pdf',{type:'application/pdf'});
-  // Chrome Android refuse certains types MIME au partage : on essaie plusieurs variantes pour le GeoJSON
-  const V=[['.geojson','application/geo+json'],['.geojson','application/json'],['.geojson','text/plain'],['.geojson.txt','text/plain']].map(([e,t])=>[pf,new File([gt],nm+e,{type:t})]);
-  MF={id:p.id,sets:V,ok:V.find(f=>navigator.canShare?.({files:f}))||null}}
+ const btn=document.querySelector('[data-a=mail]'),lab='✉️ Envoyer par mail (PDF + GeoJSON)';let fresh=false;
+ if(!MF||MF.id!=p.id){fresh=true;btn&&(btn.textContent='⏳ Préparation des fichiers…');const pb=await pdf(p);if(!pb){btn&&(btn.textContent=lab);return}const gt=await geo(p),nm='patrouille_'+slug(p),pf=new File([pb],nm+'.pdf',{type:'application/pdf'});
+  // variantes essayées tour à tour (Chrome Android refuse certains types MIME ou combinaisons)
+  const gf=(e,t)=>new File([gt],nm+e,{type:t}),C=[[pf,gf('.geojson','application/geo+json')],[pf,gf('.geojson','application/json')],[pf,gf('.geojson','text/plain')],[pf,gf('.geojson.txt','text/plain')],[pf],[gf('.geojson.txt','text/plain')]];
+  MF={id:p.id,L:C.filter(f=>navigator.canShare?.({files:f})),k:0,pf,gf:gf('.geojson.txt','text/plain')}}
  btn&&(btn.textContent=lab);
- if(MF.ok&&navigator.share){try{await navigator.share({files:MF.ok,title:sujet,text:corps});return}catch(e){if(e.name=='AbortError')return;
-  if(e.name=='NotAllowedError'){btn&&(btn.textContent='✉️ Fichiers prêts : appuyez pour partager');T('Fichiers prêts : appuyez de nouveau pour partager');return}}}
+ const f=MF.L[MF.k];
+ if(f&&navigator.share){try{await navigator.share({files:f,title:sujet,text:corps});if(f.length<2)T('Seul '+(f[0].name.slice(-3)=='pdf'?'le PDF':'le GeoJSON')+' a pu être partagé : relancez pour l’autre');return}catch(e){if(e.name=='AbortError')return;
+  if(fresh){btn&&(btn.textContent='✉️ Fichiers prêts : appuyez pour partager');T('Fichiers prêts : appuyez de nouveau sur le bouton');return}
+  MF.k++;T(`Échec (${e.name}: ${e.message||'?'}) – variante suivante : appuyez de nouveau`);if(MF.L[MF.k])return}}
  // repli : téléchargement + mailto (pièces jointes à ajouter à la main)
- const fs=MF.ok||MF.sets[0];for(const f of fs){dl(f.name,f,f.type);await sleep(700)}
- location.href=`mailto:${(S.dest||'').replace(/\s/g,'')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(corps+'\n\n(Joindre les fichiers qui viennent d’être téléchargés.)')}`;T('Partage de fichiers non pris en charge : joignez les fichiers téléchargés au mail')}
+ for(const g of[MF.pf,MF.gf]){dl(g.name,g,g.type);await sleep(700)}
+ location.href=`mailto:${(S.dest||'').replace(/\s/g,'')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(corps+'\n\n(Joindre les fichiers qui viennent d’être téléchargés.)')}`;T('Partage de fichiers impossible : joignez les fichiers téléchargés au mail');MF.k=0}
 // ==MAP== carte de localisation (Leaflet chargé à la demande ; tracé RD/PR visible même sans fond de carte)
 const LJS='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',LCSS='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';let MP=null;
 const lf=()=>window.L?Promise.resolve():new Promise((ok,ko)=>{if(!$('#lfc')){const l=document.createElement('link');l.id='lfc';l.rel='stylesheet';l.href=LCSS;document.head.append(l)}const s=document.createElement('script');s.src=LJS;s.onload=ok;s.onerror=()=>ko(Error('Leaflet'));document.head.append(s)});
