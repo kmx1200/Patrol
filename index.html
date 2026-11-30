@@ -26,11 +26,11 @@ label{display:block;font-size:.85rem;color:var(--m);margin-top:8px}input,select,
 const VER='1.0',$=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const URG=[[1,'À surveiller','#2e8b57'],[2,'À programmer','#f5a623'],[3,'Urgent','#c0392b']],
 TYPES=['Chaussée (nid-de-poule, fissure, orniérage)','Accotement / bas-côté','Fossé / assainissement','Signalisation verticale','Signalisation horizontale','Végétation / arbre / élagage','Glissière / équipement de sécurité','Ouvrage d’art','Propreté / déchets','Autre'];
-let S={p:[]},P=null,R=null,isNew=false,PH={},added=[],gone=[];
+let MF=null,S={p:[]},P=null,R=null,isNew=false,PH={},added=[],gone=[];
 // stockage local (IndexedDB) : état + photos (clés « ph:id »)
 const db=new Promise((ok,ko)=>{const r=indexedDB.open('patrouille',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
 const kv=async(m,k,v)=>{const d=await db;return new Promise((ok,ko)=>{const t=d.transaction('k',m=='get'?'readonly':'readwrite'),s=t.objectStore('k'),r=m=='get'?s.get(k):m=='put'?s.put(v,k):s.delete(k);r.onsuccess=()=>ok(r.result);t.onerror=()=>ko(t.error)})};
-const save=()=>kv('put','state',S),uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now()+Math.random().toString(16).slice(2),
+const save=()=>(MF=null,kv('put','state',S)),uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now()+Math.random().toString(16).slice(2),
 T=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(T.k);T.k=setTimeout(()=>t.hidden=true,3500)};
 // ==LOC== référentiel RD (pr.json + lineaire.json) : RD, PR et abscisse d’un point GPS
 let REF;const ref=()=>REF||(REF=Promise.all(['pr.json','lineaire.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw Error(f+' introuvable');return r.json()}))).then(([p,l])=>{
@@ -82,12 +82,18 @@ async function pdf(p){if(!window.jspdf)return T('PDF indisponible : bibliothèqu
  return d.output('blob')}
 // ==MAIL== partage PDF + GeoJSON (feuille de partage du téléphone, repli mailto)
 const sleep=t=>new Promise(r=>setTimeout(r,t));
-async function mail(p){const pb=await pdf(p);if(!pb)return;const gt=await geo(p),nm='patrouille_'+slug(p),
- files=[new File([pb],nm+'.pdf',{type:'application/pdf'}),new File([gt],nm+'.geojson',{type:'application/geo+json'})],
- sujet=`Patrol SE – ${p.nom} – ${p.date}`,corps=`Bonjour,\n\nCi-joint le compte rendu de la patrouille « ${p.nom} » du ${p.date} (${p.r.length} relevé(s)) :\n- PDF du compte rendu\n- GeoJSON des relevés (import QGIS)\n\nPatrol SE V${VER}`;
- if(navigator.canShare?.({files})){try{await navigator.share({files,title:sujet,text:corps});return}catch(e){if(e.name=='AbortError')return}}
- for(const f of files){dl(f.name,f,f.type);await sleep(700)}
- location.href=`mailto:${(S.dest||'').replace(/\s/g,'')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(corps+'\n\n(Joindre les 2 fichiers qui viennent d’être téléchargés.)')}`;T('Fichiers téléchargés : joignez-les au mail')}
+async function mail(p){const sujet=`Patrol SE – ${p.nom} – ${p.date}`,corps=`Bonjour,\n\nCi-joint le compte rendu de la patrouille « ${p.nom} » du ${p.date} (${p.r.length} relevé(s)) :\n- PDF du compte rendu\n- GeoJSON des relevés (import QGIS)\n\nPatrol SE V${VER}`;
+ const btn=document.querySelector('[data-a=mail]'),lab='✉️ Envoyer par mail (PDF + GeoJSON)';
+ if(!MF||MF.id!=p.id){btn&&(btn.textContent='⏳ Préparation des fichiers…');const pb=await pdf(p);if(!pb){btn&&(btn.textContent=lab);return}const gt=await geo(p),nm='patrouille_'+slug(p),pf=new File([pb],nm+'.pdf',{type:'application/pdf'});
+  // Chrome Android refuse certains types MIME au partage : on essaie plusieurs variantes pour le GeoJSON
+  const V=[['.geojson','application/geo+json'],['.geojson','application/json'],['.geojson','text/plain'],['.geojson.txt','text/plain']].map(([e,t])=>[pf,new File([gt],nm+e,{type:t})]);
+  MF={id:p.id,sets:V,ok:V.find(f=>navigator.canShare?.({files:f}))||null}}
+ btn&&(btn.textContent=lab);
+ if(MF.ok&&navigator.share){try{await navigator.share({files:MF.ok,title:sujet,text:corps});return}catch(e){if(e.name=='AbortError')return;
+  if(e.name=='NotAllowedError'){btn&&(btn.textContent='✉️ Fichiers prêts : appuyez pour partager');T('Fichiers prêts : appuyez de nouveau pour partager');return}}}
+ // repli : téléchargement + mailto (pièces jointes à ajouter à la main)
+ const fs=MF.ok||MF.sets[0];for(const f of fs){dl(f.name,f,f.type);await sleep(700)}
+ location.href=`mailto:${(S.dest||'').replace(/\s/g,'')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(corps+'\n\n(Joindre les fichiers qui viennent d’être téléchargés.)')}`;T('Partage de fichiers non pris en charge : joignez les fichiers téléchargés au mail')}
 // ==MAP== carte de localisation (Leaflet chargé à la demande ; tracé RD/PR visible même sans fond de carte)
 const LJS='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',LCSS='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';let MP=null;
 const lf=()=>window.L?Promise.resolve():new Promise((ok,ko)=>{if(!$('#lfc')){const l=document.createElement('link');l.id='lfc';l.rel='stylesheet';l.href=LCSS;document.head.append(l)}const s=document.createElement('script');s.src=LJS;s.onload=ok;s.onerror=()=>ko(Error('Leaflet'));document.head.append(s)});
