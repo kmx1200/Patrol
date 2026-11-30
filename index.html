@@ -116,7 +116,7 @@ $('#pvs').onclick=async()=>{if(!pvBlob)return;try{await navigator.share({files:[
 // ==MAIL== partage PDF + GeoJSON (feuille de partage du téléphone, repli mailto)
 const sleep=t=>new Promise(r=>setTimeout(r,t));
 async function mail(p){const sujet=`Patrol SE – ${p.nom} – ${p.date}`,corps=`Bonjour,\n\nCi-joint le compte rendu de la patrouille « ${p.nom} » du ${p.date} (${p.r.length} relevé(s)) :\n- PDF du compte rendu\n- GeoJSON des relevés (import QGIS)\n\nPatrol SE V${VER}`;
- const btn=document.querySelector('[data-a=mail]'),lab='✉️ Envoyer par mail (PDF + GeoJSON)';let fresh=false;
+ const btn=document.querySelector('[data-a=mail]'),lab='✉️ Envoyer par mail';let fresh=false;
  if(!MF||MF.id!=p.id){fresh=true;btn&&(btn.textContent='⏳ Préparation des fichiers…');const pb=await pdf(p);if(!pb){btn&&(btn.textContent=lab);return}const gt=await geo(p),nm='patrouille_'+slug(p),pf=new File([pb],nm+'.pdf',{type:'application/pdf'});
   // GeoJSON joint en .geojson.txt (text/plain) : accepté par la feuille de partage ; repli PDF seul puis GeoJSON seul
   const gf=(e,t)=>new File([gt],nm+e,{type:t}),C=[[pf,gf('.geojson.txt','text/plain')],[pf],[gf('.geojson.txt','text/plain')]];
