@@ -1,0 +1,125 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Patrol SE V1.0</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b5394"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--b:#0b5394;--o:#f5a623;--bg:#f3f5f8;--c:#fff;--t:#1d2733;--m:#66727f;--l:#d9e0e7;--s:#e6ebf0;--r:#c0392b}
+@media(prefers-color-scheme:dark){:root{--b:#3a7fc8;--bg:#10171f;--c:#1a2430;--t:#e8eef4;--m:#9aa8b6;--l:#2c3947;--s:#2c3947}}
+*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--t)}
+header{background:#0b5394;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center}
+h1{font-size:1rem;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}main{padding:12px;max-width:720px;margin:auto}
+.card{background:var(--c);border:1px solid var(--l);border-radius:10px;padding:12px;margin-bottom:10px;position:relative}.k{cursor:pointer;padding-left:18px}
+.u{position:absolute;left:0;top:0;bottom:0;width:6px;border-radius:10px 0 0 10px}.m{color:var(--m);font-size:.85rem;margin:4px 0}.c{text-align:center}
+button{font:inherit;border:0;border-radius:8px;padding:12px;cursor:pointer;color:var(--t)}.s{background:var(--s)}.b{background:var(--b);color:#fff}.o{background:var(--o);color:#1d2733;font-weight:600}.d{background:var(--r);color:#fff}
+.big{display:block;width:100%;font-size:1.25rem;font-weight:700;padding:16px;margin-bottom:10px}header button{padding:8px 12px}
+.g,.g2,.g3{display:grid;gap:8px;margin-top:10px}.g,.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+label{display:block;font-size:.85rem;color:var(--m);margin-top:8px}input,select,textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--l);border-radius:8px;background:var(--c);color:var(--t)}textarea{min-height:70px}
+#ug button[aria-pressed=true]{background:var(--k);color:#fff;font-weight:700}.th{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.p{position:relative}.p img{width:92px;height:92px;object-fit:cover;border-radius:8px}
+.x{position:absolute;top:2px;right:2px;background:#000a;color:#fff;padding:2px 8px;border-radius:12px}
+#map{height:300px;border-radius:8px;margin-top:10px;background:var(--s)}.lt{background:#fffe;border:0;box-shadow:none;font-weight:700;padding:0 3px}
+#toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#1d2733;color:#fff;padding:8px 16px;border-radius:20px;z-index:40;max-width:90%}
+</style></head><body>
+<header><button id="bk" class="s" hidden>←</button><h1 id="ti">Patrol SE V1.0</h1></header>
+<main><section id="home"><button class="o big" data-a="np">🚧 ＋ Nouvelle patrouille</button><div id="h"></div></section><section id="pat" hidden></section><section id="form" hidden></section>
+<p class="m c" id="ver"></p></main><div id="toast" hidden></div>
+<input id="fc" type="file" accept="image/*" capture="environment" hidden><input id="fg" type="file" accept="image/*" multiple hidden>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const VER='1.0',$=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const URG=[[1,'À surveiller','#2e8b57'],[2,'À programmer','#f5a623'],[3,'Urgent','#c0392b']],
+TYPES=['Chaussée (nid-de-poule, fissure, orniérage)','Accotement / bas-côté','Fossé / assainissement','Signalisation verticale','Signalisation horizontale','Végétation / arbre / élagage','Glissière / équipement de sécurité','Ouvrage d’art','Propreté / déchets','Autre'];
+let S={p:[]},P=null,R=null,isNew=false,PH={},added=[],gone=[];
+// stockage local (IndexedDB) : état + photos (clés « ph:id »)
+const db=new Promise((ok,ko)=>{const r=indexedDB.open('patrouille',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
+const kv=async(m,k,v)=>{const d=await db;return new Promise((ok,ko)=>{const t=d.transaction('k',m=='get'?'readonly':'readwrite'),s=t.objectStore('k'),r=m=='get'?s.get(k):m=='put'?s.put(v,k):s.delete(k);r.onsuccess=()=>ok(r.result);t.onerror=()=>ko(t.error)})};
+const save=()=>kv('put','state',S),uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now()+Math.random().toString(16).slice(2),
+T=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(T.k);T.k=setTimeout(()=>t.hidden=true,3500)};
+// ==LOC== référentiel RD (pr.json + lineaire.json) : RD, PR et abscisse d’un point GPS
+let REF;const ref=()=>REF||(REF=Promise.all(['pr.json','lineaire.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw Error(f+' introuvable');return r.json()}))).then(([p,l])=>{
+ const prs={};p.pr.forEach(q=>(prs[q[2]]=prs[q[2]]||[]).push(q));
+ const F=l.features.filter(f=>f.geometry).map(f=>{const ls=f.geometry.type=='LineString'?f.geometry.coordinates:f.geometry.coordinates.flat(),b=[1e9,1e9,-1e9,-1e9];ls.forEach(c=>{b[0]=Math.min(b[0],c[0]);b[1]=Math.min(b[1],c[1]);b[2]=Math.max(b[2],c[0]);b[3]=Math.max(b[3],c[1])});return{p:f.properties,ls,b}});
+ return{prs,F}}).catch(e=>{REF=null;throw e}));
+const proj=(ls,x,y,kx,ky)=>{let best={d:1e9,s:0},acc=0;for(let i=0;i<ls.length-1;i++){const ax=(ls[i][0]-x)*kx,ay=(ls[i][1]-y)*ky,bx=(ls[i+1][0]-x)*kx,by=(ls[i+1][1]-y)*ky,dx=bx-ax,dy=by-ay,L=Math.hypot(dx,dy),u=L?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(L*L))):0,d=Math.hypot(ax+u*dx,ay+u*dy);if(d<best.d)best={d,s:acc+u*L};acc+=L}return best};
+async function locate(la,lo,tol=80){const{prs,F}=await ref(),kx=111320*Math.cos(la*Math.PI/180),ky=110574;let best=null;
+ for(const f of F){if(la<f.b[1]-tol/ky||la>f.b[3]+tol/ky||lo<f.b[0]-tol/kx||lo>f.b[2]+tol/kx)continue;const p=proj(f.ls,lo,la,kx,ky);if(p.d<=tol&&(!best||p.d<best.p.d))best={f,p}}
+ if(!best)return null;const a=best.f.p.axe,L=(prs[a]||[]).map(q=>({n:+q[3],...proj(best.f.ls,q[0],q[1],kx,ky)})).filter(q=>q.d<150&&!isNaN(q.n)).sort((x,y)=>x.n-y.n);let pr,m,est=false;
+ if(L.length>1){const dir=L[L.length-1].s>=L[0].s?1:-1,bef=L.filter(q=>dir>0?q.s<=best.p.s+5:q.s>=best.p.s-5),r=bef.length?bef.reduce((x,y)=>dir>0?(y.s>x.s?y:x):(y.s<x.s?y:x)):L[0];pr=r.n;m=Math.max(0,Math.round(dir>0?best.p.s-r.s:r.s-best.p.s))}
+ else{const[n,s]=String(best.f.p.deb).split('+');pr=+n;m=Math.round((+s||0)+best.p.s);est=true}
+ return{rd:a,site:best.f.p.site||'',pr,abs:m,d:Math.round(best.p.d),est,f:best.f,prs:prs[a]||[]}}
+// ==/LOC==
+const commune=async(la,lo)=>{try{const r=await fetch(`https://geo.api.gouv.fr/communes?lat=${la}&lon=${lo}&fields=nom,code&format=json`,{signal:AbortSignal.timeout(6000)}),j=await r.json();return j[0]?{nom:j[0].nom,insee:j[0].code}:null}catch(e){return null}};
+const gps=()=>new Promise((ok,ko)=>{let best=null,w,t,done=0;const end=()=>{if(done)return;done=1;navigator.geolocation.clearWatch(w);clearTimeout(t);best?ok(best):ko(Error('gps'))};w=navigator.geolocation.watchPosition(p=>{if(!best||p.coords.accuracy<best.accuracy)best=p.coords;if(best.accuracy<=10)end()},e=>{if(!best){done=1;clearTimeout(t);navigator.geolocation.clearWatch(w);ko(e)}},{enableHighAccuracy:true,timeout:20000,maximumAge:0});t=setTimeout(end,10000)});
+const shrink=f=>new Promise(ok=>{const i=new Image,u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,1280/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.72))};i.src=u});
+const rdTxt=r=>r.rd?`${String(r.rd).replace(/^56 /,'')} PR ${r.pr}+${r.abs}`:'position ?',slug=p=>(p.date+'_'+p.nom).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w]+/g,'_').slice(0,50);
+function show(v){for(const s of['home','pat','form'])$('#'+s).hidden=s!=v;$('#bk').hidden=v=='home';$('#ti').textContent=v=='home'?'Patrol SE V1.0':v=='pat'?P.nom:'Relevé n°'+R.n;scrollTo(0,0)}
+const home=()=>{$('#h').innerHTML=S.p.length?S.p.slice().reverse().map(p=>`<div class="card k" data-a="op" data-i="${p.id}"><b>${esc(p.nom)}</b><br><span class="m">${p.date} · ${p.r.length} relevé(s) · ${p.fin?'terminée':'en cours'}</span></div>`).join(''):'<p class="m c">Aucune patrouille : créez-en une pour commencer.</p>';show('home')};
+function pat(){const done=!!P.fin;$('#pat').innerHTML=`<p class="m">${P.date} · ${done?'terminée':'en cours'} · ${P.r.length} relevé(s)</p>${done?'':'<button class="o big" data-a="nr">📍 Nouveau relevé</button>'}`+P.r.slice().reverse().map(r=>`<div class="card k" data-a="er" data-i="${r.id}"><span class="u" style="background:${URG[r.urg-1][2]}"></span><b>N°${r.n} · ${esc(rdTxt(r))}</b><br>${esc(r.commune||'commune ?')}${r.site?' · '+esc(r.site):''} · ${esc(r.type)}<br><span class="m">${esc(r.desc||'')}${r.ph.length?' 📷'+r.ph.length:''}</span></div>`).join('')+`<button class="${done?'o':'b'} big" data-a="mail" style="margin-top:10px">✉️ Envoyer par mail (PDF + GeoJSON)</button><p class="m c">${S.dest?'Destinataire : '+esc(S.dest):'Aucun destinataire enregistré'}</p><div class="g"><button class="b" data-a="pdf">📄 Export PDF</button><button class="b" data-a="geo">🗂️ Fichier QGIS</button><button class="s" data-a="fin">${done?'Rouvrir':'✔ Terminer'}</button><button class="s" data-a="dest">✉️ Destinataire</button></div><button class="d" style="width:100%;margin-top:8px" data-a="dp">Supprimer la patrouille</button>`;show('pat')}
+function form(){const r=R;MP=null;$('#form').innerHTML=`<div class="card"><b>Position</b><p class="m" id="st"></p><div class="g2"><label>RD<input id="rd" value="${esc(r.rd)}"></label><label>PR<input id="pr" value="${esc(r.pr)}"></label><label>Abscisse (m)<input id="ab" type="number" value="${esc(r.abs)}"></label><label>Commune<input id="cm" value="${esc(r.commune)}"></label><label style="grid-column:1/-1">Site<input id="si" value="${esc(r.site)}"></label></div><div class="g2"><button class="s" data-a="pos">📍 Actualiser la position</button><button class="s" data-a="map">🗺️ Carte de localisation</button></div><div id="map" hidden></div></div>
+<div class="card"><label>Catégorie<select id="ty">${TYPES.map(t=>`<option${t==r.type?' selected':''}>${esc(t)}</option>`).join('')}</select></label><label>Urgence</label><div class="g3" id="ug">${URG.map(u=>`<button class="s" data-a="ur" data-u="${u[0]}" style="--k:${u[2]}" aria-pressed="${r.urg==u[0]}">${u[1]}</button>`).join('')}</div><label>Description du défaut<textarea id="de">${esc(r.desc)}</textarea></label><label>Intervention à prévoir<textarea id="ac">${esc(r.action)}</textarea></label></div>
+<div class="card"><b>Photos</b><div class="th" id="th"></div><div class="g2"><button class="o" data-a="cam">📷 Prendre une photo</button><button class="s" data-a="gal">🖼️ Galerie</button></div></div>
+<div class="g2"><button class="b" data-a="sv">Enregistrer</button><button class="s" data-a="cx">Annuler</button></div>${isNew?'':'<button class="d" style="width:100%;margin-top:10px" data-a="dr">Supprimer ce relevé</button>'}`;show('form');th()}
+async function th(){const el=$('#th');el.innerHTML='';for(const id of R.ph){const d=PH[id]||(PH[id]=await kv('get','ph:'+id));el.insertAdjacentHTML('beforeend',`<span class="p"><img src="${d}" alt=""><button class="x" data-a="xp" data-i="${id}">×</button></span>`)}}
+const sync=()=>{R.rd=$('#rd').value.trim();R.pr=$('#pr').value.trim();R.abs=$('#ab').value;R.commune=$('#cm').value.trim();R.site=$('#si').value.trim();R.type=$('#ty').value;R.desc=$('#de').value.trim();R.action=$('#ac').value.trim()};
+async function pos(){const st=$('#st');st.textContent='Recherche GPS…';let c;try{c=await gps()}catch(e){st.textContent='GPS indisponible : renseignez la position à la main.';return}
+ R.lat=c.latitude;R.lon=c.longitude;R.acc=Math.round(c.accuracy);st.textContent=`GPS ±${R.acc} m · localisation RD et commune…`;let err='';
+ const[l,cm]=await Promise.all([locate(R.lat,R.lon).then(x=>x||locate(R.lat,R.lon,250)).catch(e=>{err=e.message;return null}),commune(R.lat,R.lon)]);if(!$('#st'))return;
+ if(l){R.rd=l.rd;R.pr=l.pr;R.abs=l.abs;R.site=l.site}else{R.rd=R.pr=R.abs=R.site=''}if(cm){R.commune=cm.nom;R.insee=cm.insee}
+ $('#rd').value=R.rd;$('#pr').value=R.pr;$('#ab').value=R.abs;$('#si').value=R.site||'';if(cm)$('#cm').value=R.commune;
+ st.textContent=`GPS ±${R.acc} m`+(l?(l.d>80?` · RD à ${l.d} m (à vérifier)`:'')+(l.est?' · PR estimé (à vérifier)':''):err?' · référentiel RD indisponible : '+err:' · aucune RD à moins de 250 m')+(cm?'':' · commune à saisir (service injoignable)')}
+const addPh=async fs=>{for(const f of fs){const d=await shrink(f),id=uid();PH[id]=d;await kv('put','ph:'+id,d);R.ph.push(id);added.push(id)}th()};
+$('#fc').onchange=$('#fg').onchange=async e=>{await addPh([...e.target.files]);e.target.value=''};
+const delPh=a=>a.forEach(id=>{delete PH[id];kv('delete','ph:'+id)});
+const dl=(n,t,m)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:m}));a.download=n;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)};
+// fichier structuré pour le plugin QGIS d’import : GeoJSON (un point par relevé) + photos embarquées
+async function geo(p){const ph={},feats=[];for(const r of p.r){const names=[];for(const[i,id]of r.ph.entries()){const d=PH[id]||(PH[id]=await kv('get','ph:'+id));if(d){const nm=`${r.id}_${i+1}.jpg`;ph[nm]=d;names.push(nm)}}
+ feats.push({type:'Feature',id:r.id,properties:{uid:r.id,schema_version:1,id_patrouille:p.id,patrouille:p.nom,date_patrouille:p.date,numero:r.n,date_releve:r.t,rd:r.rd||null,pr:r.pr===''||r.pr==null?null:isNaN(+r.pr)?r.pr:+r.pr,abscisse:r.abs===''||r.abs==null?null:+r.abs,commune:r.commune||null,site:r.site||null,insee:r.insee||null,categorie:r.type,urgence:r.urg,urgence_lib:URG[r.urg-1][1],description:r.desc||null,action_prevue:r.action||null,precision_m:r.acc??null,photos:names.join(' | ')||null,nb_photos:names.length,appli_version:VER},geometry:r.lat?{type:'Point',coordinates:[r.lon,r.lat]}:null})}
+ return JSON.stringify({type:'FeatureCollection',name:'patrouille_releves',crs:{type:'name',properties:{name:'urn:ogc:def:crs:OGC:1.3:CRS84'}},patrouille:{format:'patrouille-releves',version:1,id:p.id,nom:p.nom,date:p.date,fin:p.fin||null,genere:new Date().toISOString(),application:VER},features:feats,photos_embarquees:ph})}
+async function pdf(p){if(!window.jspdf)return T('PDF indisponible : bibliothèque non chargée (connexion requise une fois)');
+ const d=new window.jspdf.jsPDF({unit:'mm',format:'a4'});let y=16;const ck=h=>{if(y+h>284){d.addPage();y=16}},tx=(s,x,sz,b)=>{d.setFontSize(sz);d.setFont('helvetica',b?'bold':'normal');d.splitTextToSize(String(s),195-x).forEach(l=>{ck(sz*.5);d.text(l,x,y);y+=sz*.45})};
+ tx('Patrol SE – '+p.nom,15,16,1);y+=1;tx(`Date : ${p.date} – ${p.fin?'terminée':'en cours'} · ${p.r.length} relevé(s)`,15,10);y+=5;
+ for(const r of p.r){const u=URG[r.urg-1];ck(30);d.setFillColor(u[2]);d.rect(15,y-4,2,12,'F');tx(`N°${r.n} – ${rdTxt(r)} – ${r.commune||'commune ?'}`,20,11,1);tx(`${r.type} · ${u[1]}${r.site?' · Site : '+r.site:''}`,20,10);tx(`Relevé le ${new Date(r.t).toLocaleString('fr-FR')}${r.lat?` · ${r.lat.toFixed(5)}, ${r.lon.toFixed(5)}${r.acc?' (±'+r.acc+' m)':''}`:''}`,20,8.5);
+  if(r.desc)tx('Défaut : '+r.desc,20,10);if(r.action)tx('À prévoir : '+r.action,20,10);let c=0;
+  for(const id of r.ph){const im=PH[id]||(PH[id]=await kv('get','ph:'+id));if(!im)continue;if(c%2==0)ck(66);const ip=d.getImageProperties(im),k=Math.min(85/ip.width,62/ip.height);d.addImage(im,'JPEG',20+(c%2)*88,y,ip.width*k,ip.height*k);if(c%2)y+=65;c++}
+  if(c%2)y+=65;y+=6}
+ return d.output('blob')}
+// ==MAIL== partage PDF + GeoJSON (feuille de partage du téléphone, repli mailto)
+const sleep=t=>new Promise(r=>setTimeout(r,t));
+async function mail(p){const pb=await pdf(p);if(!pb)return;const gt=await geo(p),nm='patrouille_'+slug(p),
+ files=[new File([pb],nm+'.pdf',{type:'application/pdf'}),new File([gt],nm+'.geojson',{type:'application/geo+json'})],
+ sujet=`Patrol SE – ${p.nom} – ${p.date}`,corps=`Bonjour,\n\nCi-joint le compte rendu de la patrouille « ${p.nom} » du ${p.date} (${p.r.length} relevé(s)) :\n- PDF du compte rendu\n- GeoJSON des relevés (import QGIS)\n\nPatrol SE V${VER}`;
+ if(navigator.canShare?.({files})){try{await navigator.share({files,title:sujet,text:corps});return}catch(e){if(e.name=='AbortError')return}}
+ for(const f of files){dl(f.name,f,f.type);await sleep(700)}
+ location.href=`mailto:${(S.dest||'').replace(/\s/g,'')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(corps+'\n\n(Joindre les 2 fichiers qui viennent d’être téléchargés.)')}`;T('Fichiers téléchargés : joignez-les au mail')}
+// ==MAP== carte de localisation (Leaflet chargé à la demande ; tracé RD/PR visible même sans fond de carte)
+const LJS='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',LCSS='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';let MP=null;
+const lf=()=>window.L?Promise.resolve():new Promise((ok,ko)=>{if(!$('#lfc')){const l=document.createElement('link');l.id='lfc';l.rel='stylesheet';l.href=LCSS;document.head.append(l)}const s=document.createElement('script');s.src=LJS;s.onload=ok;s.onerror=()=>ko(Error('Leaflet'));document.head.append(s)});
+async function carte(){const el=$('#map');if(!R.lat){T('Pas de position GPS : actualisez la position');return}
+ el.hidden=false;try{await lf()}catch(e){el.hidden=true;return T('Carte indisponible : connexion requise une fois')}
+ try{MP&&MP.remove()}catch(e){}MP=L.map(el).setView([R.lat,R.lon],17);
+ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(MP);
+ try{const l=await locate(R.lat,R.lon,250);if(l){L.polyline(l.f.ls.map(c=>[c[1],c[0]]),{color:'#0b5394',weight:6,opacity:.8}).addTo(MP);
+  l.prs.filter(q=>Math.abs(q[1]-R.lat)<.01&&Math.abs(q[0]-R.lon)<.015).forEach(q=>L.circleMarker([q[1],q[0]],{radius:5,color:'#fff',weight:2,fillColor:'#f5a623',fillOpacity:1}).bindTooltip('PR '+q[3],{permanent:true,direction:'right',className:'lt'}).addTo(MP))}}catch(e){}
+ if(R.acc)L.circle([R.lat,R.lon],{radius:R.acc,color:'#c0392b',weight:1,fillOpacity:.1}).addTo(MP);
+ L.circleMarker([R.lat,R.lon],{radius:8,color:'#fff',weight:3,fillColor:'#c0392b',fillOpacity:1}).bindTooltip(rdTxt(R)).addTo(MP);setTimeout(()=>MP&&MP.invalidateSize(),100)}
+document.onclick=async e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,i=b.dataset.i;
+ if(a=='np'){const nom=(prompt('Patrouille (agents, secteur…) :')||'').trim();if(!nom)return;P={id:uid(),nom,date:new Date().toLocaleDateString('fr-CA'),r:[]};S.p.push(P);save();pat()}
+ else if(a=='op'){P=S.p.find(x=>x.id==i);pat()}
+ else if(a=='nr'){R={id:uid(),n:P.r.length+1,t:new Date().toISOString(),ph:[],type:TYPES[0],urg:2};isNew=true;added=[];gone=[];form();pos()}
+ else if(a=='er'){const r=P.r.find(x=>x.id==i);R={...r,ph:[...r.ph]};isNew=false;added=[];gone=[];form()}
+ else if(a=='pos'){sync();pos()}
+ else if(a=='ur'){R.urg=+b.dataset.u;document.querySelectorAll('#ug button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.u==R.urg))}
+ else if(a=='cam')$('#fc').click();else if(a=='gal')$('#fg').click();
+ else if(a=='xp'){R.ph=R.ph.filter(x=>x!=i);gone.push(i);th()}
+ else if(a=='sv'){sync();if(R.abs!=='')R.abs=+R.abs;const k=P.r.findIndex(x=>x.id==R.id);k<0?P.r.push(R):P.r[k]=R;delPh(gone);await save();pat()}
+ else if(a=='cx'){delPh(added);pat()}
+ else if(a=='dr'){if(confirm('Supprimer ce relevé ?')){delPh(R.ph);P.r=P.r.filter(x=>x.id!=R.id);P.r.forEach((x,k)=>x.n=k+1);await save();pat()}}
+ else if(a=='dp'){if(confirm('Supprimer toute la patrouille et ses photos ?')){P.r.forEach(r=>delPh(r.ph));S.p=S.p.filter(x=>x!=P);await save();home()}}
+ else if(a=='fin'){P.fin=P.fin?null:new Date().toISOString();await save();pat();if(P.fin)T('Patrouille terminée : appuyez sur « Envoyer par mail »')}
+ else if(a=='pdf'){b.disabled=true;try{const bl=await pdf(P);if(bl)dl(`patrouille_${slug(P)}.pdf`,bl,'application/pdf')}catch(x){T('Erreur PDF : '+x.message)}b.disabled=false}
+ else if(a=='mail'){b.disabled=true;try{await mail(P)}catch(x){T('Erreur envoi : '+x.message)}b.disabled=false}
+ else if(a=='dest'){const v=prompt('Adresse(s) mail du destinataire (séparées par une virgule) :',S.dest||'');if(v!==null){S.dest=v.trim();await save();pat()}}
+ else if(a=='map')carte()
+ else if(a=='geo'){dl(`patrouille_${slug(P)}.geojson`,await geo(P),'application/geo+json')}};
+$('#bk').onclick=()=>{if(!$('#form').hidden){delPh(added);pat()}else home()};
+$('#ver').textContent='Patrol SE V'+VER;
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+(async()=>{S=await kv('get','state')||{p:[]};home();navigator.storage?.persist?.()})();
+</script></body></html>
