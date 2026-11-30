@@ -25,7 +25,7 @@ label{display:block;font-size:.85rem;color:var(--m);margin-top:8px}input,select,
 #pvb{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:8px;text-align:center}
 .pp{position:relative;display:block;margin:0 auto 8px;max-width:100%;background:#fff;box-shadow:0 2px 8px #0006}.pp canvas{display:block;width:100%;height:auto}.pp a{position:absolute;display:block}
 </style></head><body>
-<header><button id="bk" class="s" hidden>←</button><h1 id="ti">Patrol SE V1.4</h1><button id="tm" class="s" aria-label="Mode clair / sombre"></button></header>
+<header><button id="bk" class="s" hidden>←</button><h1 id="ti">Patrol SE V1.4</h1><button id="inst" class="s" hidden>⬇ Installer</button><button id="tm" class="s" aria-label="Mode clair / sombre"></button></header>
 <main><section id="home"><button class="o big" data-a="np">🚧 ＋ Nouvelle patrouille</button><div id="h"></div></section><section id="pat" hidden></section><section id="form" hidden></section>
 <p class="m c" id="ver"></p></main><div id="toast" hidden></div>
 <div id="pv" hidden><div class="pt"><button id="pvx" class="s" type="button">✕</button><b id="pvt"></b><button id="pvo" class="o" type="button">⬇ Ouvrir / enregistrer</button><button id="pvs" class="s" type="button" hidden>📤</button></div><div id="pvb"></div></div>
@@ -163,6 +163,12 @@ const eff=()=>document.documentElement.dataset.theme||(matchMedia('(prefers-colo
 $('#tm').onclick=()=>{const n=eff()=='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('theme',n)}catch(e){}thm()};thm();
 $('#bk').onclick=()=>{if(!$('#form').hidden){delPh(added);pat()}else home()};
 $('#ver').textContent='Patrol SE V'+VER;
+// bouton Installer : visible tant que l’appli n’est pas installée (Android : invite du navigateur ; iPhone : mode d’emploi)
+let IP=null;const inst=$('#inst'),std=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();IP=e;inst.hidden=std()});
+addEventListener('appinstalled',()=>{IP=null;inst.hidden=true;T('Application installée')});
+inst.onclick=async()=>{if(IP){IP.prompt();try{await IP.userChoice}catch(e){}IP=null;inst.hidden=true}else alert('Pour installer : touchez Partager (carré avec flèche) puis « Sur l’écran d’accueil ».')};
+if(ios&&!std())inst.hidden=false;
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 (async()=>{S=await kv('get','state')||{p:[]};home();navigator.storage?.persist?.()})();
 </script></body></html>
